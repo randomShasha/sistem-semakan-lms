@@ -1,0 +1,6 @@
+{
+  "name": "Sistem Semakan LMS",
+  "description": "Malaysian secondary school dashboard for tracking Form 4 and Form 5 SPM certificate eligibility (Layak Mendapat Sijil) based on Bahasa Melayu and Sejarah results and TH attendance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

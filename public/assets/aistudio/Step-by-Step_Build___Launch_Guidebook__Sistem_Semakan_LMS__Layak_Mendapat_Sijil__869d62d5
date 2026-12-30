@@ -1,0 +1,272 @@
+﻿Step-by-Step Build & Launch Guidebook: Sistem Semakan LMS (Layak Mendapat Sijil)
+An operational deployment guide for creating, configuring, testing, and hosting the Form 4 & Form 5 Bahasa Melayu and Sejarah SPM certificate eligibility tracking application using Google AI Studio, Supabase (Free Plan — $0, no credit card required), GitHub, and free GitHub-connected hosting (Vercel), derived from the frameworks outlined in the Metics Media tutorial and the Profit Studio Supabase guide (YouTube / Profit Studio).
+2026 Supabase Free Plan Operational Limits: 500 MB Postgres database storage, 1 GB file storage with 50 MB max per upload, 50,000 monthly active users (MAU), 5 GB egress bandwidth, and up to 2 active projects. Note that inactive projects pause after 1 week of inactivity (restorable with one click in the Supabase Dashboard), and automated daily backups are exclusive to paid tiers.
+
+
+________________
+
+
+Chapter 1: Project Blueprint & Grading Logic
+Purpose & Context
+The Sistem Semakan LMS (Layak Mendapat Sijil) is a specialized web application engineered for Malaysian secondary school teachers (Tingkatan 4 and Tingkatan 5). In the Malaysian Sijil Pelajaran Malaysia (SPM) examination framework, securing a pass in both Bahasa Melayu (BM) and Sejarah is a mandatory prerequisite to earn an official SPM certificate.
+
+
+This application automates score processing, attendance tracking (specifically identifying Tidak Hadir / TH), cross-checking dual-subject criteria, and generating actionable compliance reports for school administrators and educators using PostgreSQL Row Level Security (RLS) for data integrity.
+Grading & Eligibility Logic Matrix
+The application logic must adhere strictly to the following criteria when parsing numerical marks, letter grades, and attendance codes.
+
+
+Mark / Grade Range
+	Status Mapping
+	Operational Rule
+	0–39
+	Gagal (Tidak Lulus)
+	Triggers subject-level failure.
+	40–100
+	Lulus
+	Triggers subject-level pass (provided attendance is not TH).
+	Letter Grade G
+	Gagal (Tidak Lulus)
+	Equivalent to numeric fail (0–39).
+	Letter Grades A+ to E
+	Lulus
+	Equivalent to numeric pass (40–100).
+	Code TH (Tidak Hadir)
+	Tidak Lulus
+	Automatically invalidates subject pass regardless of prior work.
+	Cross-Check Outcome Rules
+* LAYAK (LMS): Both Bahasa Melayu AND Sejarah are marked Lulus (No 0–39, no G, no TH in either subject).
+* TIDAK LAYAK - Gagal/TH Satu Subjek: Passed one subject, but recorded a Fail or TH (0–39, G, or TH) in the other subject.
+* TIDAK LAYAK - Gagal/TH Kedua-dua: Failed or absent (0–39, G, or TH) in both Bahasa Melayu AND Sejarah.
+Account & Authentication Best Practice
+Critical Infrastructure Recommendation:
+Instruct teachers and administrators to register accounts using reliable personal email addresses (or personal Google accounts) rather than standard MOE DELIMa school accounts (@moe-dl.edu.my). MOE DELIMa Google Workspace domains enforce strict organizational security policies that frequently block third-party OAuth popups and external authentication endpoints without prior tenant admin authorization.
+
+
+________________
+
+
+Chapter 2: Step 1 — Generating the Initial App & Connecting Supabase (Authentication)
+2.1 Set Up the Supabase Project ($0 Free Plan)
+1. Navigate to supabase.com and click Start your project.
+2. Create a new Organization on the Free Plan ($0, no credit card required).
+3. Click New Project, name it sistem-semakan-lms, select the nearest region (e.g., Singapore ap-southeast-1), and save your database password securely.
+4. Once provisioned, navigate to Project Settings > Data API and copy your Project URL. (https://ryutperczhgommoljpov.supabase.co/rest/v1/)
+5. Navigate to Project Settings > API Keys and copy your Publishable Key (or anon public key). (sb_publishable_5cKwKSfVba0MiMdtqgpBaA_3GqvwlHm)
+2.2 Master Prompt (4-Part Prompt for Google AI Studio)
+
+
+1. WHAT IT IS:
+A web application named "Sistem Semakan LMS (Layak Mendapat Sijil)" designed for Malaysian secondary school teachers to track Form 4 (Tingkatan 4) and Form 5 (Tingkatan 5) SPM certificate eligibility based on Bahasa Melayu (BM) and Sejarah exam results and attendance.
+
+
+2. WHAT IT NEEDS:
+- Authentication: Email/Password login and Google Sign-In with role assignment (Teacher vs. Admin).
+- Smart Multi-Format File Upload & Auto-Fill: Parse uploaded PDF, Excel (.xlsx/.xls), and CSV mark sheets using AI/document parsing. Display an editable preview table before final saving, with support for manual single-student entry.
+- Scoring & TH Cross-Check Logic:
+  * Numeric 0–39 or Grade 'G' = Gagal (Fail)
+  * Numeric 40–100 or Grades 'A+' through 'E' = Lulus (Pass)
+  * Code 'TH' (Tidak Hadir / Absent) = Automatically Tidak Lulus (Fail)
+  * Cross-check logic categories:
+    1. "LAYAK (LMS)": Both BM and Sejarah are Lulus.
+    2. "TIDAK LAYAK - Gagal/TH Satu Subjek": Passed 1 subject, failed or TH in 1 subject.
+    3. "TIDAK LAYAK - Gagal/TH Kedua-dua": Failed or TH in both BM and Sejarah.
+- Dashboard & Analytics: KPI metrics cards showing Total Students, Layak, Tidak Layak, and TH Count. Multi-level filtering by Form (Tingkatan 4 / Tingkatan 5), Class Name, and Eligibility Status. Global search bar and export capabilities (CSV/Excel).
+
+
+3. HOW IT LOOKS:
+Clean, modern educational administrative dashboard. Color palette: Deep Navy Blue (#0F172A) headers/navigation, Soft Slate background (#F8FAFC), Accent Emerald Green (#059669).
+Badge styling:
+- Emerald Green badge: LAYAK (LMS)
+- Amber/Orange badge: TIDAK LAYAK - 1 Subjek
+- Crimson Red badge: TIDAK LAYAK - 2 Subjek / TH
+
+
+4. BACKEND FEATURES:
+Supabase Authentication for user sign-in and session management, Supabase PostgreSQL database for storing structured student, class, and examination records with Row Level Security (RLS) policies, and Supabase Storage private bucket 'app-files' for storing raw mark sheet attachments (PDF/Excel uploads).
+
+2.3 Prompt 1 — Supabase Connection File (src/supabaseClient.js)
+Paste this prompt into Google AI Studio to instantiate the client singleton:
+Create a simple Supabase connection file for this project.
+1) Create a new file called: src/supabaseClient.js
+2) Inside it, write a clean Supabase setup with two variables that I can replace later:
+const SUPABASE_URL = "{{SUPABASE_URL}}";
+const SUPABASE_PUBLIC_KEY = "{{SUPABASE_KEY}}";
+3) Import createClient from "@supabase/supabase-js" and export one Supabase client:
+export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLIC_KEY);
+
+2.4 Prompt 2–4 — Email/Password Auth, Verification & Signup UX
+Prompt AI Studio to connect the authentication flows cleanly:
+1. Connect Sign Up using supabase.auth.signUp() and Sign In using supabase.auth.signInWithPassword().
+2. Enforce Email Verification Flow: If data.session is null after signUp(), do not redirect to the dashboard. Redirect back to the Sign In screen with the user's email pre-filled and display the message: "Your account has been created. Please check your email and verify your address before logging in."
+3. Protect authenticated routes and pages by checking active sessions with supabase.auth.getSession().
+
+
+2.5 Optional Google Sign-In (After Live Deployment)
+Google OAuth requires a live HTTPS domain (such as your Vercel deployment URL) before activation:
+4. In Supabase Console, navigate to Authentication > URL Configuration and configure your live Vercel URL under Site URL and Redirect URLs.
+5. Create a Web OAuth Client ID in Google Cloud Console and paste Supabase's callback URL into Authorized Redirect URIs.
+6. In Supabase Console, go to Authentication > Providers > Google, enable it, and paste your Google Client ID and Client Secret.
+7. Instruct AI Studio to bind the "Continue with Google" button to supabase.auth.signInWithOAuth({ provider: 'google' }).
+________________
+
+
+Chapter 3: Step 2 — Postgres Database Tables & Row Level Security (RLS)
+Execute the following database creation and security configuration in the Supabase Dashboard.
+Generate Schema & RLS via AI Studio
+Submit this schema-generation prompt to Google AI Studio:
+Analyze our Sistem Semakan LMS application and generate the complete PostgreSQL database schema.
+1) Create tables for: students, classes, examination_records (supporting marks, TH status, BM/Sejarah status, and overall layak_status), and uploaded_files.
+2) Relate each table to auth.users using a user_id UUID foreign key referencing auth.users(id).
+3) Enable Row Level Security (RLS) on all tables.
+4) Write RLS policies ensuring authenticated teachers can only view, insert, update, and delete their own records using (auth.uid() = user_id).
+5) Connect all CRUD operations in the front-end to Supabase client queries matching these tables.
+
+Execute and Verify in Supabase SQL Editor
+1. Copy the SQL block generated by AI Studio.
+2. In your Supabase project, go to the SQL Editor and paste the SQL script.
+3. Click Run to execute the migration.
+4. Navigate to Table Editor to verify that all tables are created and confirm that Row Level Security (RLS) is marked enabled.
+5. Create a test student record in the web app UI and verify that the row immediately populates inside the Supabase Table Editor under your authenticated user_id.
+________________
+
+
+Chapter 4: Step 3 — Private File Uploads (Supabase Storage)
+Configure the Private Storage Bucket
+Mark sheets and documents uploaded by teachers must be securely stored in an isolated, private Supabase Storage bucket.
+1. In the Supabase Console, navigate to Storage > New Bucket.
+2. Set the Bucket Name to app-files.
+3. Ensure the Public bucket toggle is set to OFF (Private) so files cannot be viewed publicly.
+Storage Policies SQL Script
+Run the following SQL snippet in the Supabase SQL Editor to enforce strict authenticated folder isolation for each teacher:
+create policy "Users can view own files" on storage.objects for select to authenticated using ( bucket_id = 'app-files' and name like (auth.uid()::text || '/%') );
+create policy "Users can upload to own folder" on storage.objects for insert to authenticated with check ( bucket_id = 'app-files' and name like (auth.uid()::text || '/%') );
+create policy "Users can update own files" on storage.objects for update to authenticated using ( bucket_id = 'app-files' and name like (auth.uid()::text || '/%') );
+create policy "Users can delete own files" on storage.objects for delete to authenticated using ( bucket_id = 'app-files' and name like (auth.uid()::text || '/%') );
+
+Connect File Uploads to app-files (AI Studio Prompt)
+Paste this prompt into Google AI Studio to wire up file uploads and signed URLs:
+Connect all PDF, Excel (.xlsx/.xls), and CSV upload components in the app to our private Supabase Storage bucket 'app-files'.
+1) Upload files using user-specific folder paths: `${auth.uid()}/${featureName}/${itemId}/${uuid}.${extension}`.
+2) Save the uploaded file path reference into our Postgres uploaded_files table.
+3) Display and download files securely using Supabase signed URLs (createSignedUrl).
+4) When a user deletes an uploaded record, delete both the file from the 'app-files' bucket and its reference from the database.
+
+________________
+
+
+Chapter 5: Step 4 — Dynamic UI, Testing & Admin Controls
+Dynamic KPI Cards & Postgres Counts
+Prompt AI Studio to ensure that all dashboard metric cards (Total Students, Layak, Tidak Layak, and TH Count) query real Postgres counts through the Supabase client rather than displaying static hardcoded values.
+Pre-Launch Verification Checklist
+Execute these verification steps sequentially prior to granting system access to general teaching staff:
+* Initial Account Creation & Email Verification: Register an account using your email and password. Confirm the verification banner displays and user metadata appears in Supabase Authentication.
+* File Parsing & Storage Verification: Upload test files in CSV, Excel (.xlsx), and PDF formats. Verify that the preview table extracts all student marks and the raw file uploads to the app-files bucket under your UID folder.
+* Grading Boundary & TH Validation:
+   * Mark 39 in BM $\rightarrow$ Triggers TIDAK LAYAK.
+   * Mark 40 in BM $\rightarrow$ Triggers LAYAK (assuming Sejarah $\ge 40$).
+   * Grade G in Sejarah $\rightarrow$ Triggers TIDAK LAYAK.
+   * Code TH in either subject $\rightarrow$ Triggers TIDAK LAYAK (TH).
+* Data Filtering & Export: Apply filter controls for Tingkatan 4, Tingkatan 5, and Tidak Layak statuses. Click Eksport Laporan and verify that the resulting file matches active screen filters.
+* State Persistence & RLS: Sign out of the session, refresh the browser window, log back in, and confirm historical student records persist in PostgreSQL.
+The Golden Rule of Troubleshooting
+Development Rule: Log bugs individually and address only one issue per prompt when communicating with AI Studio. Attempting to fix authentication, file parsing, and styling simultaneously risks breaking existing functional logic.
+Admin Oversight & RLS Whitelist
+To enable administrative oversight across multiple teachers: add an is_admin column or roles table in Supabase, or whitelist your primary Supabase User ID (auth.uid()) in PostgreSQL RLS policies so administrator accounts can view combined Form 4 and Form 5 LMS summaries across all classes.
+________________
+
+
+Chapter 6: Step 5 — Saving to GitHub & Deploying Live
+1. Part A: Source Control via GitHub (randomShasha) — $0 Cost
+GitHub is completely free, requiring no credit card or payment for creating public or private repositories.
+2. In Google AI Studio, click Settings (top right) > GitHub.
+3. Sign in and authorize your GitHub account (randomShasha).
+4. Create a new Private Repository named sistem-semakan-lms to keep student and school project code secure and private.
+5. Click Stage and commit all changes to push the codebase to GitHub.
+1. Part B: Zero-Cost ($0) Production Deployment via Vercel
+Deploy directly from your randomShasha/sistem-semakan-lms GitHub repository at $0 cost using Vercel (Hobby Free Tier), which automatically redeploys every time you stage and commit changes from Google AI Studio.
+Option 1: Deploy via Vercel (Fastest GitHub Auto-Deploy — $0)
+2. Go to vercel.com and sign up / log in using Continue with GitHub (randomShasha).
+3. Click Add New... > Project and import your private repository randomShasha/sistem-semakan-lms.
+4. Confirm the Framework Preset is detected as Vite.
+5. Open Environment Variables and add the 3 required API keys before clicking Deploy:
+   1. GEMINI_API_KEY = Your Google AI Studio API Key (enables AI PDF mark sheet parsing)
+   2. GOOGLE_API_KEY = Your Google AI Studio API Key
+   3. VITE_GEMINI_API_KEY = Your Google AI Studio API Key
+6. Click Deploy to get a live *.vercel.app HTTPS URL immediately.
+Important: Supabase URL Configuration (For Authentication & Live Site)
+* Copy your live Vercel production URL (e.g., https://sistem-semakan-lms.vercel.app).
+* In your Supabase project dashboard, navigate to Authentication > URL Configuration.
+* Paste your live Vercel URL into the Site URL field and add it under Redirect URLs so authentication confirmation links and OAuth flows redirect properly.
+Continuous Zero-Cost Update Workflow
+* Edit in Google AI Studio -> Stage & Commit to GitHub (randomShasha) -> Live website auto-redeploys at $0 cost.
+
+
+________________
+
+
+Chapter 7: Quick-Start User Guide for Teachers (Panduan Ringkas Guru)
+A reference manual for Form 4 and Form 5 teaching staff.
+
+
+========================================================================================
+             PANDUAN RINGKAS GURU: SISTEM SEMAKAN LMS (LAYAK MENDAPAT SIJIL)
+========================================================================================
+Langkah 1: Log Masuk (Login)
+* Layari laman web rasmi sistem semakan.
+* Masukkan alamat e-mel peribadi/akaun terdaftar dan kata laluan anda.
+* Klik butang Log Masuk untuk membuka Papan Pemuka Guru (Teacher Dashboard).
+
+
++----------------------------------------------------------------------------------+
+| [ E-mel Guru ]  : cikgu.azlina@gmail.com                                         |
+| [ Kata Laluan ] : ************                                                   |
+|                                                                                  |
+| [ LOG MASUK ]                                                                    |
++----------------------------------------------------------------------------------+
+Langkah 2: Muat Naik Markah (Upload Marks)
+* Klik butang Muat Naik Fail pada menu navigasi utama.
+* Pilih fail markah kelas anda dalam format PDF, Excel (.xlsx), atau CSV.
+* Sistem AI akan membaca maklumat fail secara automatik dan memaparkan jadual pralihat (preview table).
+
+
++----------------------------------------------------------------------------------+
+| MUAT NAIK FAIL MARKAH KELAS                                                      |
+| Drop file here or click to browse (PDF, XLSX, CSV)                               |
+| [ Fail Selected: Markah_Peperiksaan_5Sains.xlsx ]                                |
++----------------------------------------------------------------------------------+
+Langkah 3: Semak & Sahkan (Verify Preview)
+* Semak maklumat murid pada jadual pralihat:
+   * 0–39 / G: Gagal (Tidak Lulus)
+   * 40–100 / A+ hingga E: Lulus
+   * TH: Tidak Hadir (Sistem menandakan keputusan sebagai Tidak Lulus secara automatik).
+* Buat pembetulan secara manual pada sel jadual sekiranya terdapat ralat bacaan.
+* Klik Simpan ke Pangkalan Data untuk mendaftarkan rekod.
+
+
++----------------------------------------------------------------------------------+
+| NAMA MURID           | TINGKATAN | BM  | SEJ | STATUS BM | STATUS SEJ | STATUS    |
+|----------------------|-----------|-----|-----|-----------|------------|-----------|
+| AHMAD BIN RAZALI     | 5 DEDIKASI| 65  | 58  | LULUS     | LULUS      | LAYAK     |
+| SITI NURHALIZA       | 5 DEDIKASI| 82  | TH  | LULUS     | TH         | TIDAK LAYAK|
+| CHONG WEI JIE        | 5 DEDIKASI| 34  | 45  | GAGAL     | LULUS      | TIDAK LAYAK|
++----------------------------------------------------------------------------------+
+| [ SIMPAN KE PANGKALAN DATA ]                                                     |
++----------------------------------------------------------------------------------+
+Langkah 4: Tapis & Eksport Laporan LMS (Filter & Export)
+* Gunakan penapis keputusan di bahagian atas papan pemuka:
+   * Pilih Tingkatan 4 atau Tingkatan 5.
+   * Tapis mengikut Layak (LMS) atau Tidak Layak.
+* Semak statistik ringkasan murid.
+* Klik butang Eksport Laporan untuk memuat turun salinan rumusan rasmi dalam format CSV/Excel untuk simpanan sekolah.
+
+
++----------------------------------------------------------------------------------+
+| TAPIS KEPUTUSAN:                                                                 |
+| Tingkatan: [ Tingkatan 5 v ]   Status: [ Semua Status v ]  [ Carian Nama... ]    |
+|                                                                                  |
+| RINGKASAN: Total: 120 | Layak: 98 | Tidak Layak (1 Subjek): 15 | Tidak Layak (2/TH): 7|
+|                                                                                  |
+| [ EKSPORT LAPORAN (CSV/EXCEL) ]                                                  |
++----------------------------------------------------------------------------------+
+
